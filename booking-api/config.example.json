@@ -1,0 +1,27 @@
+{
+  "host": "127.0.0.1",
+  "port": 3002,
+  "siteUrl": "https://example.com",
+  "area": "Example City and nearby",
+  "homeAddress": "",
+  "hourly": 65,
+  "tripFee": 25,
+  "tripMinutes": 30,
+  "computerHourly": 50,
+  "computerTripFee": 0,
+  "computerTripMinutes": 0,
+  "slotHours": 2,
+  "hours": {
+    "1": { "start": "09:00", "end": "17:00" },
+    "2": { "start": "09:00", "end": "17:00" },
+    "3": { "start": "09:00", "end": "17:00" },
+    "4": { "start": "09:00", "end": "17:00" },
+    "5": { "start": "09:00", "end": "15:00" }
+  },
+  "password": "change-me-desk-password",
+  "adminPin": "000000",
+  "fromEmail": "bookings@example.com",
+  "smtpHost": "127.0.0.1",
+  "smtpPort": 25,
+  "webauthnIds": []
+}

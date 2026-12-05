@@ -1,0 +1,9 @@
+{
+  "name": "booking-api",
+  "private": true,
+  "type": "module",
+  "description": "Dependency-free booking API for a small service business",
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}

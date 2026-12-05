@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Work admin</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #000;
+      color: #eee;
+      font: 16px/1.45 system-ui, sans-serif;
+      padding: 1.5rem;
+    }
+    h1, h2 { font-weight: 400; letter-spacing: 0.12em; text-transform: uppercase; }
+    input, textarea, button, select {
+      font: inherit;
+      background: #111;
+      color: #eee;
+      border: 1px solid #444;
+      padding: 0.4rem 0.55rem;
+    }
+    button { cursor: pointer; letter-spacing: 0.08em; text-transform: uppercase; }
+    button:hover { border-color: #aaa; }
+    .row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+    .card {
+      border: 1px solid #333;
+      padding: 0.9rem 1rem;
+      margin: 0.6rem 0;
+    }
+    .muted { color: #888; font-size: 0.9rem; }
+    .ok { color: #9d9; }
+    .warn { color: #dc8; }
+    hidden, [hidden] { display: none !important; }
+    #login { max-width: 20rem; }
+  </style>
+</head>
+<body>
+  <form id="login">
+    <h1>Admin</h1>
+    <p class="muted">PIN</p>
+    <div class="row">
+      <input id="pin" type="password" autocomplete="off" />
+      <button type="submit">Open</button>
+    </div>
+  </form>
+  <div id="app" hidden>
+    <h1>Jobs</h1>
+    <p class="muted" id="rates"></p>
+    <p class="muted" id="desk-summary"></p>
+    <div id="jobs"></div>
+    <h2>Hours</h2>
+    <p class="muted">0 = Sunday. Leave blank to be closed.</p>
+    <div id="hours"></div>
+    <p>
+      <label>Blocked dates (YYYY-MM-DD, one per line)</label><br />
+      <textarea id="blocks" rows="4" cols="28"></textarea>
+    </p>
+    <button type="button" id="save-hours">Save hours</button>
+    <p class="muted" id="saved"></p>
+  </div>
+  <script>
+    const api = location.pathname.replace(/\/admin.*$/, "") || "/work-api";
+    let token = "";
+    const days = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+
+    function headers() {
+      return { "content-type": "application/json", authorization: "Bearer " + token };
+    }
+
+    document.getElementById("login").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const r = await fetch(api + "/admin/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ pin: document.getElementById("pin").value }),
+      });
+      if (!r.ok) { alert("No"); return; }
+      token = (await r.json()).token;
+      document.getElementById("login").hidden = true;
+      document.getElementById("app").hidden = false;
+      await refresh();
+    });
+
+    async function refresh() {
+      const r = await fetch(api + "/admin/state", { headers: headers() });
+      const s = await r.json();
+      document.getElementById("rates").textContent =
+        "$" + s.config.tripFee + " trip · $" + s.config.hourly + "/hr · " + s.config.area;
+      const desk = s.desk || {};
+      const stops = (desk.todayStops || []).length;
+      document.getElementById("desk-summary").textContent =
+        "Pending estimate $" + Math.round(desk.pendingRevenue || 0) +
+        " · today " + stops + " stop" + (stops === 1 ? "" : "s") +
+        " · this week booked ~$" + Math.round(desk.weekRevenue || 0);
+      const jobs = document.getElementById("jobs");
+      jobs.innerHTML = "";
+      const items = [].concat(s.bookings || [], s.messages || []).sort((a, b) => (b.created || "").localeCompare(a.created || ""));
+      if (!items.length) jobs.innerHTML = "<p class='muted'>Nothing yet.</p>";
+      items.forEach((b) => {
+        const el = document.createElement("div");
+        el.className = "card";
+        el.innerHTML =
+          "<div><strong>" + escapeHtml(b.name) + "</strong> · " + escapeHtml(b.kind) + (b.topic ? " · " + escapeHtml(b.topic) : "") + " · <span class='" +
+          (b.status === "booked" ? "ok" : b.status === "declined" ? "muted" : "warn") + "'>" +
+          escapeHtml(b.status) + "</span></div>" +
+          "<div class='muted'>" + escapeHtml(b.slot || "no time") + " · prefers " +
+          escapeHtml((b.contactPref || "text") === "email" ? "email" : "text") + " · " +
+          escapeHtml(b.phone || "") + " " + escapeHtml(b.email || "") + "</div>" +
+          "<div class='muted'>" + escapeHtml(b.address || "") + "</div>" +
+          "<p>" + escapeHtml(b.notes || "") + "</p>" +
+          (b.quote
+            ? "<div class='muted'>Quote · " + escapeHtml(b.quote.confidence || "rough") +
+              " · $" + (b.quote.bidLow || "?") + "–$" + (b.quote.bidHigh || "?") +
+              (b.quote.hoursHigh ? " · " + b.quote.hoursLow + "–" + b.quote.hoursHigh + " hrs" : "") +
+              "<br>" + escapeHtml(b.quote.summary || "") + "</div>"
+            : "") +
+          (b.maps ? "<div class='muted'><a href='" + escapeHtml(b.maps) + "' target='_blank' rel='noopener'>Map</a></div>" : "");
+        if (b.kind === "book" && b.status === "requested") {
+          const row = document.createElement("div");
+          row.className = "row";
+          const yes = document.createElement("button");
+          yes.textContent = "Accept";
+          yes.onclick = () => decide(b.id, "booked");
+          const no = document.createElement("button");
+          no.textContent = "Decline";
+          no.onclick = () => decide(b.id, "declined");
+          row.append(yes, no);
+          el.appendChild(row);
+        }
+        jobs.appendChild(el);
+      });
+      const hours = document.getElementById("hours");
+      hours.innerHTML = "";
+      for (let i = 0; i < 7; i++) {
+        const spec = (s.hours || {})[String(i)];
+        const row = document.createElement("div");
+        row.className = "row";
+        row.innerHTML = "<span style='width:3rem'>" + days[i] + "</span>";
+        const start = document.createElement("input");
+        start.dataset.day = String(i);
+        start.dataset.which = "start";
+        start.placeholder = "08:00";
+        start.value = spec && spec.start ? spec.start : "";
+        const end = document.createElement("input");
+        end.dataset.day = String(i);
+        end.dataset.which = "end";
+        end.placeholder = "17:00";
+        end.value = spec && spec.end ? spec.end : "";
+        row.append(start, end);
+        hours.appendChild(row);
+      }
+      document.getElementById("blocks").value = (s.blocks || []).join("\n");
+    }
+
+    async function decide(id, status) {
+      await fetch(api + "/admin/decide", {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({ id, status }),
+      });
+      await refresh();
+    }
+
+    document.getElementById("save-hours").onclick = async () => {
+      const hours = {};
+      document.querySelectorAll("#hours input[data-day]").forEach((inp) => {
+        const d = inp.dataset.day;
+        hours[d] = hours[d] || { start: "", end: "" };
+        hours[d][inp.dataset.which] = inp.value.trim();
+      });
+      Object.keys(hours).forEach((d) => {
+        if (!hours[d].start || !hours[d].end) hours[d] = null;
+      });
+      const blocks = document.getElementById("blocks").value.split(/\s+/).map((x) => x.trim()).filter(Boolean);
+      await fetch(api + "/admin/hours", {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({ hours, blocks }),
+      });
+      document.getElementById("saved").textContent = "Saved.";
+      await refresh();
+    };
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    }
+  </script>
+</body>
+</html>
